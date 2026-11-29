@@ -194,7 +194,7 @@ Removes all beads data and configuration. DANGEROUS!")
 (beads-define-prefix beads-admin ()
   "Administrative commands for database maintenance.
 
-Use with caution - prefer 'bd doctor --fix' for routine operations."
+Use with caution - prefer `bd doctor --fix' for routine operations."
   ["Admin Commands"
    ("c" "Cleanup (delete closed)" beads-admin-cleanup)
    ("C" "Compact (save space)" beads-admin-compact)]
