@@ -4,6 +4,26 @@ User-visible and API-breaking changes, newest first.
 
 ## Unreleased
 
+### Point stays on its row across refreshes
+
+* **A refresh no longer jumps to the first line when the row at point
+  vanished, and a buffer shown in a non-selected window keeps its
+  point.**  `beads-list-refresh` and `beads-refresh-show` restored an
+  absolute position captured before the redraw, overriding
+  `tabulated-list-print`'s own id-based restore; when rows reordered or
+  vanished that put point on an unrelated row, and
+  `erase-buffer` reset every other window's `window-point` to 1.  The
+  new `beads-cursor.el` captures the row's semantic identity (the
+  tabulated row id, or the section/issue identity of a vui view), the
+  column, and every window showing the buffer, then restores the row
+  after the redraw — or its nearest surviving neighbour when it
+  vanished — never line 1 unless the buffer holds no rows.  The list
+  refresh, the pager (client and server pages), the dashboard's vui
+  re-render (via an advice on `vui--rerender-instance` gated on
+  `beads-section-mode`), the show view, and the durable command log all
+  route through it; tail-following views keep following the end only
+  when point was already there.
+
 ### `beads-actor` now applies to every command
 
 * **The `beads-actor` user option and the global actor infix (`=a`)

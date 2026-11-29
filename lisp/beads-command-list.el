@@ -40,6 +40,7 @@
 (require 'beads-agent-keys)
 (require 'beads-buffer)
 (require 'beads-command)
+(require 'beads-cursor)
 (require 'beads-faces)
 (require 'beads-command-blocked)
 (require 'beads-command-ready)
@@ -1308,8 +1309,7 @@ sections omit their issues."
 
 (defun beads-list--render-sections ()
   "Re-render the grouped entries, preserving buffer/window point."
-  (let* ((win (get-buffer-window (current-buffer)))
-         (pos (if win (window-point win) (point)))
+  (let* ((cursor (beads-cursor-capture #'tabulated-list-get-id))
          (entries (beads-list--sectioned-entries)))
     (if (beads-list--server-paging-p)
         (beads-pager-set-server-page beads-pager--page entries
@@ -1318,9 +1318,9 @@ sections omit their issues."
                                      beads-list--server-page-start
                                      beads-list--server-page-end)
       (beads-pager-set-entries entries))
-    (if (and win (window-live-p win))
-        (set-window-point win (min pos (point-max)))
-      (goto-char (min pos (point-max))))
+    ;; Folding a section adds or removes rows; restore the semantic row
+    ;; (the cursor's own section header survives) instead of an integer.
+    (beads-cursor-restore cursor #'tabulated-list-get-id)
     (force-mode-line-update)))
 
 (defun beads-list--filter-description ()
@@ -1713,14 +1713,12 @@ page 1 on an explicit refresh."
   (unless beads-list--command
     (user-error "No command associated with this buffer"))
   (if (beads-list--server-paging-p)
-      (let* ((win (get-buffer-window (current-buffer)))
-             (pos (if win (window-point win) (point)))
+      (let* ((cursor (beads-cursor-capture #'tabulated-list-get-id))
              (page (if silent beads-pager--page 1)))
         (beads-list--server-fetch-page page)
-        ;; Restore point in window or buffer as appropriate.
-        (if win
-            (set-window-point win (min pos (point-max)))
-          (goto-char (min pos (point-max))))
+        ;; The page can reorder or drop rows; restore the semantic row,
+        ;; or the nearest surviving row when it moved to another page.
+        (beads-cursor-restore cursor #'tabulated-list-get-id)
         (unless silent
           (if beads-list--raw-issues
               (message "Refreshed %d issue%s%s"
@@ -1746,15 +1744,12 @@ page 1 on an explicit refresh."
                     (oset cmd json t)
                     (beads-command-execute cmd)))
                  (_ (error "Unknown command: %s" beads-list--command))))))
-           ;; Save window point if buffer is displayed, otherwise buffer point.
-           ;; This keeps point correct when called via `beads-list-refresh-all'.
-           (win (get-buffer-window (current-buffer)))
-           (pos (if win (window-point win) (point))))
+           ;; Capture the semantic row (not an integer position) so a
+           ;; refresh that reorders or drops rows lands on the row's own
+           ;; neighbour rather than on an unrelated line.
+           (cursor (beads-cursor-capture #'tabulated-list-get-id)))
       (beads-list--populate-buffer issues beads-list--command beads-list--command-obj)
-      ;; Restore point in window or buffer as appropriate
-      (if win
-          (set-window-point win pos)
-        (goto-char pos))
+      (beads-cursor-restore cursor #'tabulated-list-get-id)
       (when (not silent)
         (if issues
             (message "Refreshed %d issue%s"

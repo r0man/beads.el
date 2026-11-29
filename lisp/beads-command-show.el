@@ -46,6 +46,7 @@
 (require 'beads-command-update)
 (require 'beads-completion)
 (require 'beads-meta)
+(require 'beads-cursor)
 (require 'beads-option)
 (require 'beads-worktree-session)
 (require 'beads-agent-session)
@@ -2414,7 +2415,41 @@ TAB/S-TAB move between them and SPC on a heading folds its section
         (while (setq button (next-button (point)))
           (put-text-property (button-start button) (button-end button)
                              'beads-thing (list :kind 'button))
-          (goto-char (button-end button)))))))
+          (goto-char (button-end button)))))
+    (beads-show--stamp-anchors)))
+
+(defun beads-show--stamp-anchors ()
+  "Stamp every line with its `beads-show-anchor' section identity.
+The value is (SECTION-TITLE . LINE-OFFSET), so a refresh can return to
+the same relative line of the same section after an earlier section
+grew or shrank.  Stamped once per render; `beads-show--cursor-id' then
+reads it in O(1)."
+  (let ((inhibit-read-only t)
+        (section nil)
+        (offset 0))
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (when (eq (beads-thing-kind (beads-thing-at (line-beginning-position)))
+                  'section)
+          (setq section (string-trim (buffer-substring-no-properties
+                                      (line-beginning-position)
+                                      (line-end-position)))
+                offset 0))
+        (when section
+          (put-text-property (line-beginning-position) (line-end-position)
+                             'beads-show-anchor (cons section offset)))
+        (setq offset (1+ offset))
+        (forward-line 1)))))
+
+(defun beads-show--cursor-id ()
+  "Return the `beads-show-anchor' identity of the line at point, or nil.
+The anchor is the enclosing section's heading plus the line's offset
+within it (stamped by `beads-show--stamp-anchors'), so a refresh that
+inserts or removes lines in an earlier section puts point back on the
+same relative line instead of an unrelated one.  Lines before the first
+section heading carry no anchor and fall back to the line index."
+  (get-text-property (line-beginning-position) 'beads-show-anchor))
 
 (defun beads-show-toggle-section ()
   "Fold or unfold the section whose heading is on the current line."
@@ -2524,12 +2559,15 @@ for a remote store."
     (user-error "Not in a beads-show buffer"))
   (unless beads-show--issue-id
     (user-error "No issue ID associated with this buffer"))
-  (let ((pos (point))
+  (let ((cursor (beads-cursor-capture #'beads-show--cursor-id))
         (id beads-show--issue-id))
     (beads-show--load
      (current-buffer) id
      :after (lambda ()
-              (goto-char (min pos (point-max)))
+              ;; A changed field above moves every section below it; put
+              ;; point back on the same section line instead of an
+              ;; absolute position.
+              (beads-cursor-restore cursor #'beads-show--cursor-id)
               (message "Refreshed %s" id))
      :on-error (lambda (err)
                  (message "Failed to refresh: %s"

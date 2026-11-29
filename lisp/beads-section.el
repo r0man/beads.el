@@ -51,6 +51,7 @@
 (require 'beads-types)
 (require 'beads-thing)
 (require 'beads-buffer)
+(require 'beads-cursor)
 (require 'beads-faces)
 
 ;;; Forward Declarations
@@ -92,6 +93,79 @@ from a `beads-issue-section' data object."
               (issue (and (object-of-class-p sec 'beads-issue-section)
                           (oref sec issue))))
     (oref issue id)))
+
+;;; Semantic cursor across re-renders
+;;
+;; vui repaints a section view by `erase-buffer'-ing the whole buffer and
+;; reinserting the tree; `erase-buffer' also resets the `window-point' of
+;; every non-selected window to 1, and vui's own cursor restore is keyed
+;; by an unstable widget path.  Layer a semantic restore on top of it with
+;; an `:around' advice on `vui--rerender-instance', gated on
+;; `beads-section-mode' (so it covers the dashboard and any consumer that
+;; derives its mode from `beads-section-mode').
+
+(defun beads-section--line-property (prop)
+  "Return the value of text property PROP anywhere on the current line.
+Scans from `line-beginning-position' to `line-end-position': a row's
+identity property starts past its leading indent, not at column 0, so a
+bare `get-text-property' at point would miss it when point sits in the
+margin."
+  (let ((beg (line-beginning-position))
+        (end (line-end-position)))
+    (or (get-text-property beg prop)
+        (let ((pos (next-single-property-change beg prop nil end)))
+          (and pos (get-text-property pos prop))))))
+
+(defun beads-section--line-id ()
+  "Return a semantic identifier for the row on the current line, or nil.
+Reuses the identity text properties the section views already stamp: an
+issue id from the `beads-section' object, or the `:id' a consumer put in
+its `beads-thing' plist.  The value is stable across a re-render that
+adds, removes, or reorders rows and comparable with `equal'.  Returns nil
+on a line carrying no row identity (a blank line, a placeholder, or a
+section header), where `beads-cursor' preserves the line index instead."
+  (let ((section (beads-section--line-property 'beads-section))
+        (thing (beads-section--line-property 'beads-thing)))
+    (cond
+     ((and section
+           (object-of-class-p section 'beads-issue-section)
+           (oref section issue))
+      (cons 'issue (format "%s" (oref (oref section issue) id))))
+     ;; A section header carries no row identity: point on a header keeps
+     ;; its line index, and a vanished row must land on a surviving row,
+     ;; never on the header that happens to remain on its line.
+     ((and (consp thing) (keywordp (car thing)))
+      (unless (eq (plist-get thing :kind) 'section)
+        (when-let* ((id (plist-get thing :id)))
+          (cons 'thing (format "%s" id)))))
+     ((stringp thing) (cons 'thing thing)))))
+
+(defun beads-section--around-rerender (orig instance)
+  "Advice around `vui--rerender-instance' for semantic cursor restoration.
+ORIG is the wrapped `vui--rerender-instance'; INSTANCE the component
+instance being re-rendered.  For a `beads-section-mode' buffer, capture
+the semantic id (`beads-section--line-id') and column of the row at point
+plus the position of every window showing the buffer, run ORIG, then
+restore point to the row with that id -- or its nearest surviving
+neighbour when it vanished -- and propagate each window's position back.
+For any other buffer this is a pass-through."
+  (let* ((buffer (vui-instance-buffer instance))
+         (in-section (and buffer
+                          (buffer-live-p buffer)
+                          (with-current-buffer buffer
+                            (derived-mode-p 'beads-section-mode)))))
+    (if (not in-section)
+        (funcall orig instance)
+      (let ((cursor (with-current-buffer buffer
+                      (beads-cursor-capture #'beads-section--line-id))))
+        (funcall orig instance)
+        (with-current-buffer buffer
+          (beads-cursor-restore cursor #'beads-section--line-id))))))
+
+(unless (advice-member-p #'beads-section--around-rerender
+                         'vui--rerender-instance)
+  (advice-add 'vui--rerender-instance :around
+              #'beads-section--around-rerender))
 
 ;;; vui Components
 

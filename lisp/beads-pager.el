@@ -32,6 +32,7 @@
 
 (require 'cl-lib)
 (require 'seq)
+(require 'beads-cursor)
 
 ;;; Buffer-Local State
 
@@ -163,7 +164,12 @@ page; the backend already returned exactly one page."
         beads-pager--server-end end
         beads-pager--all-entries nil
         tabulated-list-entries entries)
-  (tabulated-list-print t)
+  (let ((cursor (beads-cursor-capture #'tabulated-list-get-id)))
+    (tabulated-list-print t)
+    ;; A refetched page can reorder or drop rows; put point back on its
+    ;; row by id, or on the nearest surviving row when it moved to
+    ;; another page, and in every window showing the buffer.
+    (beads-cursor-restore cursor #'tabulated-list-get-id))
   (force-mode-line-update))
 
 ;;; Buffer-Stateful Layer (private, built on the pure core above)
@@ -229,7 +235,11 @@ page window stays aligned with the rows the user sees."
             (beads-pager-slice beads-pager--all-entries
                                beads-pager--page
                                (beads-pager--effective-page-size)))
-      (tabulated-list-print t)
+      (let ((cursor (beads-cursor-capture #'tabulated-list-get-id)))
+        (tabulated-list-print t)
+        ;; Preserve the semantic row rather than the old integer position:
+        ;; a row that vanished lands on its neighbour, never on line 1.
+        (beads-cursor-restore cursor #'tabulated-list-get-id))
       (force-mode-line-update))))
 
 ;;; Public API
@@ -250,11 +260,15 @@ stale rows."
               beads-pager--page 1)
         (if entries
             (beads-pager--apply)
-          (setq tabulated-list-entries nil)
-          (tabulated-list-print t)
+          (let ((cursor (beads-cursor-capture #'tabulated-list-get-id)))
+            (setq tabulated-list-entries nil)
+            (tabulated-list-print t)
+            (beads-cursor-restore cursor #'tabulated-list-get-id))
           (force-mode-line-update)))
-    (setq tabulated-list-entries entries)
-    (tabulated-list-print t)))
+    (let ((cursor (beads-cursor-capture #'tabulated-list-get-id)))
+      (setq tabulated-list-entries entries)
+      (tabulated-list-print t)
+      (beads-cursor-restore cursor #'tabulated-list-get-id))))
 
 ;;; Navigation Commands
 

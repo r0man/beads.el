@@ -339,8 +339,11 @@ sectioned layout is exercised by the dedicated grouping tests."
        (should (= call-count 1))
        (should (= (length tabulated-list-entries) 4))))))
 
-(ert-deftest beads-list-test-refresh-preserves-position ()
-  "Test that refresh preserves cursor position."
+(ert-deftest beads-list-test-refresh-preserves-row ()
+  "Test that refresh keeps point on the same issue row.
+The mock returns the issues unsorted, so the redraw puts them in a
+different order than the initially printed table; point must follow its
+row by id rather than keep the old absolute position (be-l4jor)."
   (cl-letf (((symbol-function 'beads-command-execute)
              (lambda (&rest _)
                (beads-test--mock-command-result
@@ -349,9 +352,9 @@ sectioned layout is exercised by the dedicated grouping tests."
      beads-list-test--sample-issues 'list
      (goto-char (point-min))
      (forward-line 2)
-     (let ((pos (point)))
+     (let ((id (beads-list--current-issue-id)))
        (beads-list-refresh)
-       (should (= (point) pos))))))
+       (should (equal (beads-list--current-issue-id) id))))))
 
 (ert-deftest beads-list-test-refresh-empty-result ()
   "Test refresh with empty result."
@@ -3088,9 +3091,9 @@ non-string tabulated id: neither `beads-list-mark' nor the old
        (should (member id beads-list--marked-issues))
        (goto-char (point-min))
        (forward-line 2)
-       (let ((pos (point)))
+       (let ((row-id (beads-list--current-issue-id)))
          (beads-list--live-refresh)
-         (should (= (point) pos))
+         (should (equal (beads-list--current-issue-id) row-id))
          (should (member id beads-list--marked-issues))
          ;; The visual mark survives the repopulate.
          (goto-char (point-min))

@@ -27,6 +27,7 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'button)
+(require 'beads-cursor)
 (require 'beads-custom)
 
 (defgroup beads-log nil
@@ -162,7 +163,10 @@ refreshed."
   :supertype 'button)
 
 (defun beads-log--insert-entry (entry)
-  "Insert a rendered ENTRY at point."
+  "Insert a rendered ENTRY at point.
+The entry's first line carries ENTRY as its `beads-log-entry' text
+property, so a refresh can put point back on the same entry after new
+entries are prepended above it."
   (let ((status (plist-get entry :status))
         (store (plist-get entry :store))
         (argv (plist-get entry :argv))
@@ -171,7 +175,8 @@ refreshed."
         (stderr (plist-get entry :stderr)))
     (insert (propertize
              (format-time-string "%Y-%m-%d %H:%M:%S" (plist-get entry :timestamp))
-             'face 'font-lock-comment-face))
+             'face 'font-lock-comment-face
+             'beads-log-entry entry))
     (insert "  ")
     (insert (propertize (format "%-11s" (beads-log--status-label status))
                         'face (beads-log--status-face status)))
@@ -194,16 +199,41 @@ refreshed."
       (insert "\n"))
     (insert "\n")))
 
+(defun beads-log--cursor-id ()
+  "Return the identity of the log entry line at point, or nil.
+The identity pairs the entry with the line's offset inside its block
+(the `beads-log-entry' property stamped on each entry's first line), so
+a refresh returns to the same line of the same entry after new entries
+are prepended above it."
+  (save-excursion
+    (goto-char (line-beginning-position))
+    (let ((line (line-number-at-pos)))
+      (while (and (not (bobp))
+                  (null (get-text-property (point) 'beads-log-entry)))
+        (forward-line -1))
+      (when-let* ((entry (get-text-property (point) 'beads-log-entry)))
+        (cons entry (- line (line-number-at-pos)))))))
+
 (defun beads-log--refresh ()
-  "Re-render the current buffer from `beads-log--entries'."
+  "Re-render the current buffer from `beads-log--entries'.
+Point stays on the same entry when new entries are prepended above it;
+a reader parked on the newest entry keeps following the top."
   (let ((inhibit-read-only t)
-        (entries beads-log--entries))
+        (entries beads-log--entries)
+        (at-top (<= (point) (save-excursion
+                              (goto-char (point-min))
+                              (line-end-position))))
+        (cursor (beads-cursor-capture #'beads-log--cursor-id)))
     (erase-buffer)
     (if (null entries)
         (insert "No async bd invocations recorded yet.\n")
       (dolist (entry entries)
         (beads-log--insert-entry entry)))
-    (goto-char (point-min))))
+    (beads-cursor-restore cursor #'beads-log--cursor-id)
+    (when at-top
+      (goto-char (point-min))
+      (dolist (window (get-buffer-window-list (current-buffer) nil t))
+        (set-window-point window (point-min))))))
 
 (defun beads-log--refresh-live-buffers ()
   "Refresh any live log buffer from `beads-log--entries'."
