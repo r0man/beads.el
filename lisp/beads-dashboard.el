@@ -483,7 +483,7 @@ Sections receive collapse state as a prop because per-component
          :extra-rows rx))
       (let ((rx (cdr (assq 'stale extra))))
         (beads-dashboard--section
-         'stale "Stale in-progress"
+         'stale "Stale open"
          (beads-dashboard--stale-loader
           db-path (beads-dashboard--effective-fetch-limit rx))
          (lambda (data)
