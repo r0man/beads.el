@@ -509,12 +509,60 @@ the blocked list (e.g., \"hooked\" / \"in_progress\")."
 
 ;;; Stats Strip
 
+(defun beads-dashboard--merge-ready-count (status ready &optional ready-ok)
+  "Return a copy of STATUS with `ready_issues' set to READY's length.
+STATUS is the `bd status --json' payload; READY the `bd ready --json'
+payload.  READY-OK non-nil means the ready read succeeded (even when
+READY is empty, which JSON decodes to nil).  When READY-OK is nil or
+STATUS is not a list, STATUS is returned unchanged.  Pure: STATUS is
+never mutated."
+  (if (and ready-ok (listp status))
+      (let ((copy (copy-tree status)))
+        (let ((summary (alist-get 'summary copy)))
+          (when (listp summary)
+            (setf (alist-get 'ready_issues summary) (length ready))))
+        copy)
+    status))
+
 (defun beads-dashboard--stats-loader (db-path)
-  "Return a `vui-use-async' loader for `bd stats --json'.
-DB-PATH scopes the command to a bead store (see
-`beads-dashboard--make-loader')."
-  (beads-dashboard--make-loader
-   (beads-command-status :json t) '(stats) db-path))
+  "Return a `vui-use-async' loader for the board's Stats section.
+DB-PATH scopes the commands to a bead store (see
+`beads-dashboard--make-loader').  The loader runs `bd status --json'
+for the summary and `bd ready --json' for the Ready count, so the
+Stats strip's Ready count agrees with the Ready section's list: the
+two commands disagree on their own."
+  (let ((status-cmd (beads-command-status :json t))
+        (ready-cmd (beads-command-ready :json t)))
+    (when db-path
+      (oset status-cmd db db-path)
+      (oset ready-cmd db db-path))
+    (let ((status-key (if db-path (cons db-path '(stats)) '(stats)))
+          (ready-key (if db-path (cons db-path '(stats-ready)) '(stats-ready))))
+      (lambda (resolve reject)
+        (let ((pending 2) (status nil) (ready nil) (ready-ok nil) (errors nil))
+          (cl-labels ((settle ()
+                        (when (zerop (setq pending (1- pending)))
+                          (if (null status)
+                              (funcall reject (or (car errors) "stats read failed"))
+                            (funcall resolve
+                                     (beads-dashboard--merge-ready-count
+                                      status ready ready-ok))))))
+            (condition-case err
+                (beads-command-execute-async
+                 status-cmd
+                 (lambda (payload) (setq status payload) (settle))
+                 (lambda (e) (push e errors) (settle))
+                 :queue 'auto :cache-key status-key
+                 :timeout beads-command-async-timeout)
+              (error (push (error-message-string err) errors) (settle)))
+            (condition-case err
+                (beads-command-execute-async
+                 ready-cmd
+                 (lambda (payload) (setq ready payload ready-ok t) (settle))
+                 (lambda (e) (push e errors) (settle))
+                 :queue 'auto :cache-key ready-key
+                 :timeout beads-command-async-timeout)
+              (error (push (error-message-string err) errors) (settle)))))))))
 
 (defun beads-dashboard--stats-button (label count filter-type face)
   "Return a clickable stats button.

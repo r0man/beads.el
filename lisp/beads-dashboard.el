@@ -228,13 +228,37 @@ state is visible from any window showing the dashboard."
                             (if live-chip (format " · %s" live-chip) "")))))
       (force-mode-line-update))))
 
-(defun beads-dashboard--resolve-city (&optional city)
+(defun beads-dashboard--city-from-root (root)
+  "Return the city name owning ROOT, or nil.
+ROOT is a city directory when it carries a `city.toml'; return its
+basename.  A rig store inside a city walks up to the nearest ancestor
+with a `city.toml'.  Remote or unreadable roots answer nil."
+  (when (and (stringp root) (not (file-remote-p root)))
+    (let ((dir (file-name-as-directory (expand-file-name root)))
+          (found nil)
+          (depth 0))
+      (while (and (not found) (< depth 12))
+        (if (file-exists-p (expand-file-name "city.toml" dir))
+            (setq found dir)
+          (let ((parent (file-name-directory (directory-file-name dir))))
+            (if (or (null parent) (equal parent dir))
+                (setq depth 12)
+              (setq dir parent)
+              (setq depth (1+ depth))))))
+      (when found
+        (file-name-nondirectory (directory-file-name found))))))
+
+(defun beads-dashboard--resolve-city (&optional city root)
   "Return the owning city name to label a dashboard, or nil.
-CITY (from `beads-dashboard's `:city' keyword) wins; then the
-`beads-dashboard-city' defcustom; then the basename of the GC_CITY
-environment variable a Gas City process exports.  Nil when no city is
-known, in which case the header falls back to the resolved store path."
+CITY (from `beads-dashboard's `:city' keyword) wins; then the city
+that owns ROOT (a `city.toml' walk); then the `beads-dashboard-city'
+defcustom; then the basename of the ambient GC_CITY environment
+variable.  ROOT is the board's resolved project root, so a board
+opened in another city's tree is not mislabeled with the ambient
+`GC_CITY'.  Nil when no city is known, in which case the header falls
+back to the resolved store path."
   (or (and (stringp city) (not (string-empty-p city)) city)
+      (and root (beads-dashboard--city-from-root root))
       (and (stringp beads-dashboard-city)
            (not (string-empty-p beads-dashboard-city))
            beads-dashboard-city)
@@ -252,7 +276,8 @@ journal chip (from `beads-live-header-string') is appended when
   (let ((project-name (if root
                           (file-name-nondirectory (directory-file-name root))
                         "unknown"))
-        (scope (or beads-dashboard--city (beads-dashboard--resolve-city))))
+        (scope (or beads-dashboard--city
+                   (beads-dashboard--resolve-city nil root))))
     (vui-hstack :spacing 0
       (vui-text "Beads-Dashboard" :face 'bold)
       (vui-text " — " :face 'shadow)
@@ -1361,7 +1386,7 @@ opens the board of the chosen project, not of the current buffer."
                   (or store (and root (file-remote-p root) root)))
       (setq-local beads-dashboard--root root)
       (setq-local beads-dashboard--city
-                  (or city (beads-dashboard--resolve-city))))
+                  (or city (beads-dashboard--resolve-city nil root))))
     ;; Probe the policy lazily (cached after first run).
     (unless beads-command--policy
       (beads-command--policy-probe (lambda (_p) (ignore))))

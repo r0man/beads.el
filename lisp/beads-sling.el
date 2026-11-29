@@ -1152,6 +1152,15 @@ formula-only shape.  A missing target is read interactively."
                    :scope scope
                    :value (transient-args 'beads-sling--transient)))
 
+(defun beads-sling--work-predicate (candidate)
+  "Return non-nil when CANDIDATE is a slingable work bead.
+Closed and deferred beads are not slingable, so the Work picker offers
+only open, in-progress and blocked work.  A candidate without the
+bead's text property is kept (freeform and unknown rows)."
+  (let ((issue (get-text-property 0 'beads-issue candidate)))
+    (or (null issue)
+        (not (member (oref issue status) '("closed" "deferred"))))))
+
 (transient-define-suffix beads-sling--pick-work (&optional freeform)
   "Pick the What work for the sling; FREEFORM enters free text."
   :description (lambda (_obj)
@@ -1163,7 +1172,8 @@ formula-only shape.  A missing target is read interactively."
   (let* ((scope (transient-scope))
          (work (if freeform
                    (read-string "Work (freeform): ")
-                 (beads-completion-read-issue "Work: "))))
+                 (beads-completion-read-issue
+                  "Work: " #'beads-sling--work-predicate))))
     (beads-sling--resetup
      (plist-put (plist-put (copy-sequence scope) :work work)
                 :work-title nil))))

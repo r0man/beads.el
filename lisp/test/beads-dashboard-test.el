@@ -274,6 +274,40 @@ standalone stats buffer."
     (should (string-match-p "Open 5" rendered))
     (should (string-match-p "Last 24h: 4 commits" rendered))))
 
+(ert-deftest beads-dashboard-test-stats-ready-count-uses-ready-command ()
+  "The Stats Ready count comes from `bd ready --json', not `bd status'.
+The two commands disagree on their own; the strip must agree with the
+Ready section's list."
+  :tags '(:unit)
+  (let ((status '((summary . ((open_issues . 5)
+                              (ready_issues . 3)
+                              (in_progress_issues . 0)
+                              (blocked_issues . 0)
+                              (deferred_issues . 0)
+                              (closed_issues . 1))))))
+    (let ((merged (beads-dashboard--merge-ready-count
+                   status '(a b c d e) t)))
+      (should (equal (alist-get 'ready_issues
+                                (alist-get 'summary merged))
+                     5))
+      ;; The source payload is not mutated.
+      (should (equal (alist-get 'ready_issues
+                                (alist-get 'summary status))
+                     3)))
+    ;; A failed ready read leaves the status count in place.
+    (should (equal (alist-get 'ready_issues
+                              (alist-get 'summary
+                                         (beads-dashboard--merge-ready-count
+                                          status nil)))
+                   3))
+    ;; A successful read with zero ready issues sets 0 (JSON's empty
+    ;; array decodes to nil, so READY-OK is what distinguishes it).
+    (should (equal (alist-get 'ready_issues
+                              (alist-get 'summary
+                                         (beads-dashboard--merge-ready-count
+                                          status nil t)))
+                   0))))
+
 (ert-deftest beads-dashboard-test-status-command-focuses-stats ()
   "`beads-dashboard-status' opens the board on the Stats section."
   :tags '(:unit)
@@ -1494,7 +1528,7 @@ Idempotent: applying twice does not insert a second marker."
   :tags '(:unit)
   (cl-letf (((symbol-function 'beads-dashboard--live-chip) (lambda () nil))
             ((symbol-function 'beads-dashboard--resolve-city)
-             (lambda (&optional _city) "bright-lights")))
+             (lambda (&optional _city _root) "bright-lights")))
     (let ((rendered (format "%S"
                             (beads-dashboard--header-vnode "/tmp/hello-world/" nil))))
       (should (string-match-p "hello-world" rendered))
@@ -1505,7 +1539,7 @@ Idempotent: applying twice does not insert a second marker."
   :tags '(:unit)
   (cl-letf (((symbol-function 'beads-dashboard--live-chip) (lambda () nil))
             ((symbol-function 'beads-dashboard--resolve-city)
-             (lambda (&optional _city) "env-city")))
+             (lambda (&optional _city _root) "env-city")))
     (with-temp-buffer
       (setq-local beads-dashboard--city "explicit-city")
       (let ((rendered (format "%S"
@@ -1518,11 +1552,41 @@ Idempotent: applying twice does not insert a second marker."
   :tags '(:unit)
   (cl-letf (((symbol-function 'beads-dashboard--live-chip) (lambda () nil))
             ((symbol-function 'beads-dashboard--resolve-city)
-             (lambda (&optional _city) nil)))
+             (lambda (&optional _city _root) nil)))
     (let ((rendered (format "%S"
                             (beads-dashboard--header-vnode "/tmp/hello-world/"
                                                           "/srv/hello-world/.beads"))))
       (should (string-match-p "/srv/hello-world/.beads" rendered)))))
+
+(ert-deftest beads-dashboard-test-resolve-city-prefers-root ()
+  "A board opened in a city's tree names that city, not the ambient GC_CITY.
+The dogfood bug: a bright-lights board labeled `emacs-city' because the
+ambient GC_CITY pointed elsewhere."
+  :tags '(:unit)
+  (let* ((root (make-temp-file "beads-city-test-" t))
+         (city (expand-file-name "bright-lights" root))
+         (rig (expand-file-name "hello-world" city)))
+    (unwind-protect
+        (progn
+          (make-directory rig t)
+          (with-temp-file (expand-file-name "city.toml" city)
+            (insert "[workspace]\n"))
+          (let ((beads-dashboard-city nil)
+                (process-environment (cons "GC_CITY=/ambient/emacs-city"
+                                           process-environment)))
+            ;; The root's own city wins over the ambient GC_CITY.
+            (should (equal (beads-dashboard--resolve-city nil city)
+                           "bright-lights"))
+            ;; A rig store inside the city walks up to the city.
+            (should (equal (beads-dashboard--city-from-root rig)
+                           "bright-lights"))
+            ;; An explicit :city still wins.
+            (should (equal (beads-dashboard--resolve-city "explicit" city)
+                           "explicit"))
+            ;; Without a root the ambient GC_CITY is the fallback.
+            (should (equal (beads-dashboard--resolve-city nil nil)
+                           "emacs-city"))))
+      (delete-directory root t))))
 
 (ert-deftest beads-dashboard-test-live-mode-line-chip ()
   "The mode line carries the live chip without dropping auto:on."
