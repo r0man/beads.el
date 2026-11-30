@@ -280,6 +280,33 @@
     (beads-pager-mode -1)
     (should (eq (length tabulated-list-entries) 12))))
 
+(ert-deftest beads-pager-test-disable-preserves-window-point ()
+  "Disabling pager mode keeps a non-selected window on its row.
+`tabulated-list-print' restores buffer point by id but its `erase-buffer'
+resets every other window's `window-point' to `point-min'."
+  (let* ((pager-buf (beads-pager-test--make-rendered-buffer 10 20))
+         (other-buf (generate-new-buffer " *beads-pager-test-other*"))
+         (saved-config (current-window-configuration)))
+    (unwind-protect
+        (progn
+          (delete-other-windows)
+          (set-window-buffer (selected-window) other-buf)
+          (let ((pager-win (split-window (selected-window) nil 'below)))
+            (set-window-buffer pager-win pager-buf)
+            (with-current-buffer pager-buf
+              (goto-char (point-min))
+              (forward-line 1)
+              (should (equal (tabulated-list-get-id) "2"))
+              (set-window-point pager-win (point))
+              (beads-pager-mode -1))
+            (let ((wp (window-point pager-win)))
+              (with-current-buffer pager-buf
+                (goto-char wp)
+                (should (equal (tabulated-list-get-id) "2"))))))
+      (set-window-configuration saved-config)
+      (when (buffer-live-p pager-buf) (kill-buffer pager-buf))
+      (when (buffer-live-p other-buf) (kill-buffer other-buf)))))
+
 ;;; Fallback Without Mode
 
 (ert-deftest beads-pager-test-set-entries-fallback ()

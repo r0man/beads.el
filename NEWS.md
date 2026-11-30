@@ -18,11 +18,12 @@ User-visible and API-breaking changes, newest first.
   column, and every window showing the buffer, then restores the row
   after the redraw — or its nearest surviving neighbour when it
   vanished — never line 1 unless the buffer holds no rows.  The list
-  refresh, the pager (client and server pages), the dashboard's vui
-  re-render (via an advice on `vui--rerender-instance` gated on
-  `beads-section-mode`), the show view, and the durable command log all
-  route through it; tail-following views keep following the end only
-  when point was already there.
+  refresh, the pager (client and server pages, including disabling the
+  pager), the dashboard's vui re-render (via an advice on
+  `vui--rerender-instance` gated on `beads-section-mode`), the show view
+  (manual `g` and the debounced live-journal refresh), and the durable
+  command log all route through it; tail-following views keep following
+  the end only when point was already there.
 
 ### `beads-actor` now applies to every command
 

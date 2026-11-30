@@ -423,11 +423,14 @@ when the frame is resized.
         ;; A server page is already the complete displayed entry list;
         ;; dropping it would erase the buffer.  Just stop paging.
         (beads-pager-stop-server-paging)
-      ;; Restore full entry list when mode is disabled
+      ;; Restore the full entry list when mode is disabled, keeping point
+      ;; on its semantic row (and in every window showing the buffer).
       (when beads-pager--all-entries
-        (setq tabulated-list-entries beads-pager--all-entries
-              beads-pager--all-entries nil)
-        (tabulated-list-print t)))))
+        (let ((cursor (beads-cursor-capture #'tabulated-list-get-id)))
+          (setq tabulated-list-entries beads-pager--all-entries
+                beads-pager--all-entries nil)
+          (tabulated-list-print t)
+          (beads-cursor-restore cursor #'tabulated-list-get-id))))))
 
 (provide 'beads-pager)
 ;;; beads-pager.el ends here

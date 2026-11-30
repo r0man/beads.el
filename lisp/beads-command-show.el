@@ -702,15 +702,17 @@ preserves point.  Other show buffers are untouched."
 
 (defun beads-show--refresh-preserving-point ()
   "Re-fetch and re-render the current show issue, restoring point.
-Point is clamped into the new buffer, so a re-render that shortens the
-text cannot move it past the end."
-  (let ((pos (point))
+Restores the semantic `beads-show-anchor' line (section + relative
+offset), so text that grows or shrinks above point does not shift it to
+a different section line.  A line without an anchor keeps its captured
+line index, clamped into the new buffer."
+  (let ((cursor (beads-cursor-capture #'beads-show--cursor-id))
         (id beads-show--issue-id)
         (buffer (current-buffer)))
     (beads-show--load
      buffer id
      :after (lambda ()
-              (goto-char (min pos (point-max)))))))
+              (beads-cursor-restore cursor #'beads-show--cursor-id)))))
 
 (defun beads-show--live-string ()
   "Return the live status chip for this buffer's store, or nil."

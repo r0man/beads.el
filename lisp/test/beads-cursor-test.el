@@ -7,10 +7,11 @@
 ;;; Commentary:
 
 ;; ERT coverage for `beads-cursor' and every render path that uses it:
-;; `beads-list-refresh', the pager (client and server pages), the
-;; semantic re-render advice on `beads-section-mode' buffers (the
-;; dashboard and its siblings), `beads-refresh-show', and the durable
-;; command log.  The cases are the acceptance matrix of be-l4jor: a
+;; `beads-list-refresh', the pager (client and server pages, and mode
+;; disable), the semantic re-render advice on `beads-section-mode'
+;; buffers (the dashboard and its siblings), `beads-refresh-show' and
+;; the debounced live-journal show refresh, and the durable command log.
+;; The cases are the acceptance matrix of be-l4jor: a
 ;; vanished row lands on its nearest surviving neighbour, never on
 ;; `point-min'; a reorder follows its row; an empty list is the lone
 ;; `point-min' case; a no-op refresh moves neither point nor column;
@@ -540,6 +541,28 @@ and the header carries the section-key property."
     (goto-char (point-max))
     (beads-cursor-test--refresh-show-with "About this issue\n\nMore text\n\n")
     (should (= (point) (point-max)))))
+
+;;; Show buffer live refresh
+
+(ert-deftest beads-cursor-test-live-show-refresh-keeps-section-line ()
+  "The live-journal refresh restores the semantic anchor, not an offset.
+The debounced live re-render used to restore an absolute `point' from
+before the rebuild, so a field that grew above point shifted it to a
+different section line."
+  :tags '(:unit)
+  (beads-cursor-test--with-show "About this issue\n\n"
+    (search-forward "second line")
+    (goto-char (match-beginning 0))
+    (setq beads-show--activity-dirty t)
+    (cl-letf (((symbol-function 'beads-show--load)
+               (lambda (_buffer _issue-id &rest args)
+                 (beads-cursor-test--show-insert
+                  "About this issue\n\nAn extra field line\n\n")
+                 (when-let* ((after (plist-get args :after)))
+                   (funcall after)))))
+      (beads-show--live-refresh))
+    (should (looking-at "second line"))
+    (should (> (line-number-at-pos) 1))))
 
 ;;; Durable command log
 
