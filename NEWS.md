@@ -4,6 +4,35 @@ User-visible and API-breaking changes, newest first.
 
 ## Unreleased
 
+### Store-agnostic issue completion tables
+
+* **`beads-completion-at-point` now asks the buffer-local
+  `beads-completion-table-function` for its table (default:
+  `beads-completion-issue-table`), and the new
+  `beads-completion-issue-table-from` builds that table over a
+  caller-supplied list of `beads-issue` objects.**  The table keeps the
+  `beads-issue` category, annotation and group functions, ID+title
+  matching, and the status/priority sort, so a multi-store caller such
+  as gascity.el can supply an aggregated issue list without forking the
+  matcher, annotations, grouping, or style.
+  `beads-completion-issue-table` is now a thin wrapper feeding the local
+  store's cached issues to `beads-completion-issue-table-from`.
+
+### Issue completion over any store
+
+* **`beads-completion-issue-table-from` builds the issue completion
+  table over a caller-supplied list of `beads-issue` objects**, with the
+  same `beads-issue` metadata, annotation, grouping, ID/title matching,
+  and status/priority ordering as the local-store table.
+  `beads-completion-issue-table` is now a thin wrapper over it fed by
+  the completion cache, so existing callers see no behavior change.
+* **`beads-completion-at-point` reads its table through the new
+  buffer-local `beads-completion-table-function`**, whose default is
+  `beads-completion-issue-table` (the local store).  Multi-store callers
+  such as gascity.el can bind it buffer-locally to a table built with
+  `beads-completion-issue-table-from`, keeping one shared matcher,
+  annotation, and grouping implementation instead of forking it.
+
 ### Point stays on its row across refreshes
 
 * **A refresh no longer jumps to the first line when the row at point

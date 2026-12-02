@@ -529,6 +529,122 @@ Annotation functions may return nil or empty string for missing data."
         (should result)
         (should (eq 'no (plist-get (nthcdr 3 result) :exclusive)))))))
 
+;;; Store-agnostic table tests
+
+(ert-deftest beads-completion-test-issue-table-from-metadata ()
+  "Table from a caller-supplied list keeps the issue table contract."
+  (let* ((issues (beads-completion-test--make-mock-issues))
+         (table (beads-completion-issue-table-from issues))
+         (meta (funcall table "" nil 'metadata)))
+    (should (eq (cdr (assq 'category meta)) 'beads-issue))
+    (should (eq (cdr (assq 'annotation-function meta))
+                #'beads-completion--issue-annotate))
+    (should (eq (cdr (assq 'group-function meta))
+                #'beads-completion--issue-group))
+    (let* ((candidates (all-completions "" table nil))
+           (first (car candidates)))
+      (should (= 4 (length candidates)))
+      ;; Candidates are IDs carrying the title and issue object.
+      (should (string= "Fix authentication bug"
+                       (get-text-property 0 'beads-title
+                                          (seq-find (lambda (c)
+                                                      (string= c "bd-abc1"))
+                                                    candidates))))
+      (should (beads-issue-p (get-text-property 0 'beads-issue first)))
+      ;; Annotation and group work on the supplied list's candidates.
+      (should (string-match-p "\\[P1\\] \\[bug\\] OPEN - Fix authentication bug"
+                              (beads-completion--issue-annotate
+                               (seq-find (lambda (c)
+                                           (string= c "bd-abc1"))
+                                         candidates))))
+      (should (string= "Open"
+                       (beads-completion--issue-group
+                        (seq-find (lambda (c) (string= c "bd-abc1"))
+                                  candidates)
+                        nil))))))
+
+(ert-deftest beads-completion-test-issue-table-from-sorts-status-then-priority ()
+  "Table from sorts supplied issues by status, then priority."
+  (let ((table (beads-completion-issue-table-from
+                (beads-completion-test--make-mock-issues))))
+    (should (equal '("bd-def2" "bd-abc1" "bd-ghi3" "bd-jkl4")
+                   (mapcar #'substring-no-properties
+                           (all-completions "" table nil))))))
+
+(ert-deftest beads-completion-test-issue-table-from-matches-id-and-title ()
+  "Table from keeps ID and title matching through the issue style."
+  (let ((table (beads-completion-issue-table-from
+                (beads-completion-test--make-mock-issues))))
+    (should (equal '("bd-abc1")
+                   (mapcar #'substring-no-properties
+                           (beads-completion--issue-style-all
+                            "bd-abc" table nil nil))))
+    (should (equal '("bd-def2")
+                   (mapcar #'substring-no-properties
+                           (beads-completion--issue-style-all
+                            "dashboard" table nil nil))))))
+
+(ert-deftest beads-completion-test-issue-table-from-empty-list ()
+  "Table from an empty list completes nothing but stays a valid table."
+  (let ((table (beads-completion-issue-table-from nil)))
+    (should (functionp table))
+    (should (null (all-completions "" table nil)))
+    (should (eq (cdr (assq 'category (funcall table "" nil 'metadata)))
+                'beads-issue))))
+
+(ert-deftest beads-completion-test-issue-table-from-foreign-store ()
+  "Table from a list not backed by the local store lists those issues."
+  (let ((beads-completion--cache
+         (list (beads--get-database-path) (float-time)
+               (beads-completion-test--make-mock-issues))))
+    (let ((table (beads-completion-issue-table-from
+                  (list (beads-completion-test--make-issue
+                         "other-xyz1" "Foreign store issue" "open" 0)))))
+      (should (equal '("other-xyz1")
+                     (all-completions "" table nil))))))
+
+(ert-deftest beads-completion-test-issue-table-delegates-to-table-from ()
+  "The single-store table is the cache fed to `...-table-from'."
+  (let* ((issues (beads-completion-test--make-mock-issues))
+         (beads-completion--cache
+          (list (beads--get-database-path) (float-time) issues)))
+    (should (equal (mapcar #'substring-no-properties
+                           (all-completions
+                            "" (beads-completion-issue-table) nil))
+                   (mapcar #'substring-no-properties
+                           (all-completions
+                            "" (beads-completion-issue-table-from issues)
+                            nil))))))
+
+(ert-deftest beads-completion-test-capf-default-table-function ()
+  "The CAPF default table function is the local-store table."
+  (should (eq beads-completion-table-function #'beads-completion-issue-table))
+  (let ((beads-completion--cache
+         (list (beads--get-database-path) (float-time)
+               (beads-completion-test--make-mock-issues))))
+    (with-temp-buffer
+      (insert "bd-ab")
+      (let* ((result (beads-completion-at-point))
+             (candidates (all-completions "" (nth 2 result) nil)))
+        (should (= 4 (length candidates)))))))
+
+(ert-deftest beads-completion-test-capf-honors-table-function ()
+  "The CAPF uses `beads-completion-table-function' buffer-locally."
+  (let ((beads-completion--cache
+         (list (beads--get-database-path) (float-time)
+               (beads-completion-test--make-mock-issues))))
+    (with-temp-buffer
+      (setq-local beads-completion-table-function
+                  (lambda ()
+                    (beads-completion-issue-table-from
+                     (list (beads-completion-test--make-issue
+                            "other-capf1" "CAPF foreign issue" "open" 0)))))
+      (insert "other-ca")
+      (let ((result (beads-completion-at-point)))
+        (should result)
+        (should (equal '("other-capf1")
+                       (all-completions "" (nth 2 result) nil)))))))
+
 ;;; Minor Mode Tests
 
 (ert-deftest beads-completion-test-mode-adds-to-capf ()

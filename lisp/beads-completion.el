@@ -105,26 +105,46 @@ Handles both lists and vectors (converts to list if needed)."
 
 ;;; Issue Completion Table
 
-(defun beads-completion-issue-table ()
-  "Return completion table for issue IDs with title-aware matching.
-Issues are sorted by status priority: in_progress > open > blocked > closed,
-then by issue priority within each status."
+(defun beads-completion-issue-table-from (issues)
+  "Return a completion table over the caller-supplied list ISSUES.
+ISSUES is a list of `beads-issue' objects, which need not come from
+this buffer's local store.  The table has the same contract as
+`beads-completion-issue-table': candidates are issue IDs carrying the
+`beads-title' and `beads-issue' text properties, matching works on ID
+or title through the `beads-issue-title' completion style, and the
+`beads-issue' category supplies the annotation and group functions.
+Issues are sorted by status priority: in_progress > open > blocked >
+closed, then by issue priority within each status."
   (lambda (string pred action)
     (if (eq action 'metadata)
         '(metadata
           (category . beads-issue)
           (annotation-function . beads-completion--issue-annotate)
           (group-function . beads-completion--issue-group))
-      (let ((issues (beads-completion--sort-issues
-                     (beads-completion--get-cached-issues))))
+      (let ((sorted (beads-completion--sort-issues issues)))
         (complete-with-action
          action
          (mapcar (lambda (i)
                    (propertize (oref i id)
                                'beads-title (oref i title)
                                'beads-issue i))
-                 issues)
+                 sorted)
          string pred)))))
+
+(defun beads-completion-issue-table ()
+  "Return completion table for issue IDs with title-aware matching.
+Issues come from the local store's completion cache and are sorted by
+status priority: in_progress > open > blocked > closed, then by issue
+priority within each status.  See `beads-completion-issue-table-from'
+for the same table over a caller-supplied issue list."
+  (beads-completion-issue-table-from (beads-completion--get-cached-issues)))
+
+(defvar-local beads-completion-table-function #'beads-completion-issue-table
+  "Function called by `beads-completion-at-point' to get its table.
+The default returns the local store's table via
+`beads-completion-issue-table'.  A caller that aggregates several
+stores can bind this buffer-locally to a function returning its own
+table, typically built with `beads-completion-issue-table-from'.")
 
 ;;; Issue Annotation Function
 
@@ -269,7 +289,7 @@ Triggers when there are 2+ characters starting with a letter."
                        (goto-char start)
                        (looking-at "[a-zA-Z]")))
             (list start end
-                  (beads-completion-issue-table)
+                  (funcall beads-completion-table-function)
                   :exclusive 'no)))))))
 
 (defun beads-completion--setup ()
