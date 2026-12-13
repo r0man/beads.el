@@ -783,7 +783,14 @@ runs (the test executes minutes after the file was loaded, so a
                   (format-time-string "%Y-%m-%dT%H:%M:%SZ"
                                        (time-add (current-time) 300) t)
                   t)
-                 "in 5 mins")))
+                 "in 5 mins"))
+  ;; A lease expected in the future but already lapsed must not read as
+  ;; if it still holds (guix-city dogfood, be-n8sn4).
+  (should (equal (beads-show--relative-time-label
+                  (format-time-string "%Y-%m-%dT%H:%M:%SZ"
+                                       (time-add (current-time) -120) t)
+                  t)
+                 "expired 2 mins ago")))
 
 ;;; Tests for the Tracks / Tracked By Sections (AC-3)
 

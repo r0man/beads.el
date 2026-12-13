@@ -1367,8 +1367,11 @@ or unparseable."
       (let* ((abs (abs secs))
              (minutes (round (/ abs 60.0))))
         (cond
-         ((< abs 60) (if future-p "imminent" "just now"))
-         (future-p (format "in %s" (beads-show--duration-label minutes)))
+         ((< abs 60) (if (and future-p (>= secs 0)) "imminent" "just now"))
+         ((and future-p (>= secs 0))
+          (format "in %s" (beads-show--duration-label minutes)))
+         (future-p
+          (format "expired %s ago" (beads-show--duration-label minutes)))
          (t (format "%s ago" (beads-show--duration-label minutes))))))))
 
 (defun beads-show--insert-lease-section (lease-expires-at heartbeat-at
@@ -1383,9 +1386,11 @@ issues) the section is skipped entirely."
         (when lease-expires-at
           (insert "  Expires: ")
           (insert (beads-show--format-date lease-expires-at))
-          (let ((rel (beads-show--relative-time-label lease-expires-at t)))
+          (let* ((rel (beads-show--relative-time-label lease-expires-at t))
+                 (expired (and rel (string-prefix-p "expired" rel))))
             (when rel
-              (insert (propertize (format " (%s)" rel) 'face 'shadow))))
+              (insert (propertize (format " (%s)" rel)
+                                  'face (if expired 'warning 'shadow)))))
           (insert "\n"))
         (when heartbeat-at
           (insert "  Heartbeat: ")
